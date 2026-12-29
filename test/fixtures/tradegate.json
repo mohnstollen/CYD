@@ -1,0 +1,16 @@
+{
+    "bid": 321.55,
+    "ask": 321.75,
+    "bidsize": 500,
+    "asksize": 500,
+    "delta": -0.25,
+    "stueck": 4562,
+    "umsatz": 1468664,
+    "avg": 321.9342,
+    "executions": 414,
+    "last": "321,50",
+    "high": "323,00",
+    "low": "321,30",
+    "close": 322.3,
+    "refresh": 10
+}

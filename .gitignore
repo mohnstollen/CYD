@@ -1,0 +1,5 @@
+.pio/
+.vscode/
+__pycache__/
+# enthält WLAN-Passwort und API-Key
+src/config.h
