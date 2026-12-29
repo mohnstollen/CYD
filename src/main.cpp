@@ -7,7 +7,7 @@
 #include "ui.h"
 #include <LGFX_AUTODETECT.hpp>
 
-#include "config.h"   // fehlt? config.example.h nach config.h kopieren und anpassen
+#include "settings.h"
 #include "net.h"
 
 extern const uint8_t fontKlein[] asm("_binary_assets_fonts_klein_vlw_start");
