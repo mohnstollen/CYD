@@ -1,5 +1,6 @@
 // Rendert die Ansichten auf dem PC mit demselben Zeichencode wie auf dem CYD.
-//   pio run -e preview -t exec               Beispielbilder nach docs/
+//   pio run -e preview -t exec               Beispielbilder nach docs/ (CYD)
+//   pio run -e preview_jc3248 -t exec        dasselbe in 480x320 nach docs/jc3248/
 //   .pio/build/preview/program <Ordner>      zusätzlich Sonderfälle in <Ordner>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +15,14 @@
 #include "parse.h"
 #include "ui.h"
 
+#ifdef UI_480X320
+#define FONT_DIR "assets/fonts480/"
+#define DOCS "docs/jc3248/"
+#else
+#define FONT_DIR "assets/fonts/"
+#define DOCS "docs/"
+#endif
+
 static std::string readFile(const std::string& path) {
   std::ifstream f(path, std::ios::binary);
   if (!f) {
@@ -24,7 +33,7 @@ static std::string readFile(const std::string& path) {
 }
 
 static const uint8_t* font(const char* name) {
-  auto* s = new std::string(readFile(std::string("assets/fonts/") + name + ".vlw"));
+  auto* s = new std::string(readFile(std::string(FONT_DIR) + name + ".vlw"));
   return reinterpret_cast<const uint8_t*>(s->data());
 }
 
@@ -81,9 +90,9 @@ int main(int argc, char** argv) {
   q.changePct = -0.42f;
   q.time = now - 4 * 86400;
 
-  render("docs/1-wetter.png", ui::VIEW_WEATHER, d, now);
-  render("docs/2-sprit.png", ui::VIEW_FUEL, d, now);
-  render("docs/3-aktien.png", ui::VIEW_STOCKS, d, now);
+  render(DOCS "1-wetter.png", ui::VIEW_WEATHER, d, now);
+  render(DOCS "2-sprit.png", ui::VIEW_FUEL, d, now);
+  render(DOCS "3-aktien.png", ui::VIEW_STOCKS, d, now);
   if (argc < 2) return 0;
 
   const std::string dir = std::string(argv[1]) + "/";

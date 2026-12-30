@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Erzeugt die geglätteten Schriften assets/fonts/*.vlw aus TTF-Dateien.
+"""Erzeugt die geglätteten Schriften assets/fonts*/*.vlw aus TTF-Dateien.
 
     pip install freetype-py
     python tools/make_fonts.py <Ordner mit IBMPlexSansCondensed-*.ttf>
@@ -13,7 +13,9 @@ from pathlib import Path
 
 import freetype
 
-OUT = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+ASSETS = Path(__file__).resolve().parent.parent / "assets"
+# Ordner: Vergrößerung gegenüber 320x240
+SIZES = {"fonts": 1, "fonts480": 4 / 3}
 TEXT = "".join(map(chr, range(0x21, 0x7F))) + "°·ÄÖÜßäöüàáâçèéêëíîóôúñ€–−…"
 DIGITS = "0123456789,.−-°€$% "
 FONTS = {                       # Name: (Schnitt, Pixelgröße, Zeichen)
@@ -46,11 +48,13 @@ def make(ttf, size, chars):
 
 def main():
     src = Path(sys.argv[1])
-    OUT.mkdir(parents=True, exist_ok=True)
-    for name, (style, size, chars) in FONTS.items():
-        data = make(src / f"IBMPlexSansCondensed-{style}.ttf", size, chars)
-        (OUT / f"{name}.vlw").write_bytes(data)
-        print(f"{name}.vlw: {len(data)} Bytes")
+    for folder, scale in SIZES.items():
+        out = ASSETS / folder
+        out.mkdir(parents=True, exist_ok=True)
+        for name, (style, size, chars) in FONTS.items():
+            data = make(src / f"IBMPlexSansCondensed-{style}.ttf", round(size * scale), chars)
+            (out / f"{name}.vlw").write_bytes(data)
+            print(f"{folder}/{name}.vlw: {len(data)} Bytes")
 
 
 if __name__ == "__main__":

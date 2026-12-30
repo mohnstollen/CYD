@@ -13,7 +13,11 @@ namespace {
 const uint32_t BG = 0x0B1220, CARD = 0x182233, LINE = 0x2C3A50;
 const uint32_t WHITE = 0xFFFFFF, DIM = 0xA3B1C4, WARN = 0xFFC233, WATER = 0x6CB8FF;
 const uint32_t GREEN = 0x3DD68C, RED = 0xFF7B72;
-const int HEADER = 28;
+// Das Layout ist in 320x240 gedacht: sx() rechnet waagerechte Maße um, sy()
+// senkrechte sowie Icon- und Strichgrößen. Die Schriften wachsen wie sy().
+constexpr int sx(int v) { return v * W / 320; }
+constexpr int sy(int v) { return v * H / 240; }
+const int HEADER = sy(28);
 const char* const WEEKDAYS[] = {"So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"};
 
 lgfx::VLWfont fSmall, fText, fTitle, fNumber, fBig;
@@ -45,7 +49,7 @@ struct Canvas {
   }
   // y = Grundlinie
   void text(int x, int y, const std::string& s, const lgfx::VLWfont& f, uint32_t color, Datum datum = LEFT) {
-    if (y + 24 < top || y - 80 > top + g.height()) return;
+    if (y + sy(24) < top || y - sy(80) > top + g.height()) return;
     g.setFont(&f);
     g.setTextDatum(datum);
     g.setTextColor(rgb(color));
@@ -65,26 +69,39 @@ std::string fit(Canvas& c, std::string s, const lgfx::VLWfont& f, int width) {
   return s + "…";
 }
 
-// Bricht nach Wörtern in höchstens zwei Zeilen um. Überlange erste Wörter werden
-// gekürzt, was nicht mehr in die zweite Zeile passt, ebenfalls.
-int wrap2(Canvas& c, const std::string& s, const lgfx::VLWfont& f, int width, std::string out[2]) {
-  if (c.width(s, f) <= width) {
-    out[0] = s;
-    return 1;
+// Bricht nach Wörtern in höchstens maxLines Zeilen um; was nicht passt, wird gekürzt.
+// Mit split wird ein zu breites "Automatentankstelle" an der Wortfuge getrennt.
+int wrap(Canvas& c, std::string rest, const lgfx::VLWfont& f, int width, std::string* out, int maxLines, bool split) {
+  int n = 0;
+  while (!rest.empty()) {
+    if (c.width(rest, f) <= width || n == maxLines - 1) {
+      if (split && c.width(rest, f) > width) return maxLines + 1;
+      out[n++] = fit(c, rest, f, width);
+      break;
+    }
+    size_t cut = std::string::npos;
+    for (size_t p = rest.find(' '); p != std::string::npos; p = rest.find(' ', p + 1)) {
+      if (c.width(rest.substr(0, p), f) > width) break;
+      cut = p;
+    }
+    if (cut == std::string::npos) {           // erstes Wort allein ist zu breit
+      cut = rest.find(' ');
+      const size_t joint = rest.substr(0, cut).find("tankstelle");
+      if (split && joint != std::string::npos && joint > 0) {
+        out[n++] = fit(c, rest.substr(0, joint) + "-", f, width);
+        rest = rest.substr(joint);
+        continue;
+      }
+    }
+    out[n++] = fit(c, rest.substr(0, cut), f, width);
+    rest = cut == std::string::npos ? "" : rest.substr(cut + 1);
   }
-  size_t cut = std::string::npos;
-  for (size_t p = s.find(' '); p != std::string::npos; p = s.find(' ', p + 1)) {
-    if (c.width(s.substr(0, p), f) > width) break;
-    cut = p;
-  }
-  if (cut == std::string::npos) cut = s.find(' ');
-  if (cut == std::string::npos) {
-    out[0] = fit(c, s, f, width);
-    return 1;
-  }
-  out[0] = fit(c, s.substr(0, cut), f, width);
-  out[1] = fit(c, s.substr(cut + 1), f, width);
-  return 2;
+  return n;
+}
+
+int wrap(Canvas& c, const std::string& s, const lgfx::VLWfont& f, int width, std::string* out, int maxLines) {
+  int n = wrap(c, s, f, width, out, maxLines, true);
+  return n <= maxLines ? n : wrap(c, s, f, width, out, maxLines, false);
 }
 
 std::string shortStreet(std::string s) {   // "Erlanger Straße 41" -> "Erlanger Str. 41"
@@ -137,23 +154,23 @@ std::string whenText(time_t t, time_t now) {   // "11:42" oder "Fr 17:35"
 
 void header(Canvas& c, const std::string& title, View view, bool stale, time_t now) {
   c.rect(0, 0, W, HEADER, CARD);
-  c.text(8, 20, title, fText, WHITE);
+  c.text(sx(8), sy(20), title, fText, WHITE);
   std::string t = now ? clockText(now) : "--:--";
-  c.text(W - 8, 20, t, fText, WHITE, RIGHT);
-  int x = W - 8 - c.width(t, fText) - 14;
+  c.text(W - sx(8), sy(20), t, fText, WHITE, RIGHT);
+  int x = W - sx(8) - c.width(t, fText) - sx(14);
   if (stale) {
-    c.text(x, 20, "!", fTitle, WARN, RIGHT);
-    x -= 16;
+    c.text(x, sy(20), "!", fTitle, WARN, RIGHT);
+    x -= sx(16);
   }
   for (int i = VIEW_COUNT - 1; i >= 0; i--) {
-    c.g.fillSmoothCircle(x - 3, 14 - c.top, 3, c.rgb(i == view ? WHITE : 0x4A5A72));
-    x -= 12;
+    c.g.fillSmoothCircle(x - sy(3), sy(14) - c.top, sy(3), c.rgb(i == view ? WHITE : 0x4A5A72));
+    x -= sx(12);
   }
 }
 
 void message(Canvas& c, int y, const std::string& line1, const std::string& line2 = "") {
   c.text(W / 2, y, line1, fText, WHITE, CENTER);
-  if (!line2.empty()) c.text(W / 2, y + 24, line2, fSmall, DIM, CENTER);
+  if (!line2.empty()) c.text(W / 2, y + sy(24), line2, fSmall, DIM, CENTER);
 }
 
 template <typename T>
@@ -168,26 +185,26 @@ void drawWeather(Canvas& c, const AppData& d, time_t now) {
   header(c, cfg.location, VIEW_WEATHER, stale, now);
 
   if (!d.wifi && !d.weather.available && !d.forecast.available) {
-    noData(c, 120, d.weather, d.wifi, "Wetter");
+    noData(c, sy(120), d.weather, d.wifi, "Wetter");
     return;
   }
 
   if (d.weather.available) {
     const CurrentWeather& w = d.weather.value;
-    c.icon(w.code, 8, 36, 86, w.isDay);
-    c.text(102, 84, temp(w.temperature), fBig, WHITE);
-    int y = 53;
-    if (!isnan(w.apparent)) { c.text(W - 8, y, "gefühlt " + temp(w.apparent), fSmall, DIM, RIGHT); y += 19; }
-    if (!isnan(w.wind)) { c.text(W - 8, y, format("Wind %.0f km/h", w.wind), fSmall, DIM, RIGHT); y += 19; }
-    if (!isnan(w.humidity)) c.text(W - 8, y, format("%.0f %% Feuchte", w.humidity), fSmall, DIM, RIGHT);
-    c.text(102, 118, fit(c, describeWeather(w.code), fTitle, W - 110), fTitle, WHITE);
+    c.icon(w.code, sx(8), sy(36), sy(86), w.isDay);
+    c.text(sx(102), sy(84), temp(w.temperature), fBig, WHITE);
+    int y = sy(53);
+    if (!isnan(w.apparent)) { c.text(W - sx(8), y, "gefühlt " + temp(w.apparent), fSmall, DIM, RIGHT); y += sy(19); }
+    if (!isnan(w.wind)) { c.text(W - sx(8), y, format("Wind %.0f km/h", w.wind), fSmall, DIM, RIGHT); y += sy(19); }
+    if (!isnan(w.humidity)) c.text(W - sx(8), y, format("%.0f %% Feuchte", w.humidity), fSmall, DIM, RIGHT);
+    c.text(sx(102), sy(118), fit(c, describeWeather(w.code), fTitle, W - sx(110)), fTitle, WHITE);
   } else {
-    noData(c, 78, d.weather, d.wifi, "Wetter");
+    noData(c, sy(78), d.weather, d.wifi, "Wetter");
   }
 
-  c.rect(8, 134, W - 16, 1, LINE);
+  c.rect(sx(8), sy(134), W - sx(16), 1, LINE);
   if (!d.forecast.available) {
-    noData(c, 185, d.forecast, d.wifi, "Vorhersage");
+    noData(c, sy(185), d.forecast, d.wifi, "Vorhersage");
     return;
   }
   const Forecast& f = d.forecast.value;
@@ -195,35 +212,35 @@ void drawWeather(Canvas& c, const AppData& d, time_t now) {
   for (int i = 0; i < f.count; i++) {
     const DayForecast& day = f.days[i];
     const int x = i * col, cx = x + col / 2;
-    if (i) c.rect(x, 142, 1, 92, LINE);
+    if (i) c.rect(x, sy(142), 1, sy(92), LINE);
     char label[16];
     snprintf(label, sizeof(label), "%s %d.%d.", WEEKDAYS[day.weekday], day.day, day.month);
-    c.text(cx, 154, label, fText, WHITE, CENTER);
-    c.icon(dayCode(day.code, day.precipitation), x + 6, 162, 48, true);
-    c.text(x + 60, 183, temp(day.tMax), fTitle, WHITE);
-    c.text(x + 60, 205, temp(day.tMin), fText, DIM);
+    c.text(cx, sy(154), label, fText, WHITE, CENTER);
+    c.icon(dayCode(day.code, day.precipitation), x + sx(6), sy(162), sy(48), true);
+    c.text(x + sx(60), sy(183), temp(day.tMax), fTitle, WHITE);
+    c.text(x + sx(60), sy(205), temp(day.tMin), fText, DIM);
     bool dry = !(day.precipitation >= 0.1f);
-    c.text(cx, 230, dry ? "trocken" : deNumber(day.precipitation, 1) + " mm", fSmall, dry ? DIM : WATER, CENTER);
+    c.text(cx, sy(230), dry ? "trocken" : deNumber(day.precipitation, 1) + " mm", fSmall, dry ? DIM : WATER, CENTER);
   }
 }
 
 void drawFuel(Canvas& c, const AppData& d, time_t now) {
   header(c, "Super E10", VIEW_FUEL, d.fuelConfigured && (!d.wifi || d.fuel.failed), now);
   if (!d.fuelConfigured) {
-    message(c, 120, "Kein Tankerkönig-Key", "Bitte in config.h eintragen");
+    message(c, sy(120), "Kein Tankerkönig-Key", "Bitte in config.h eintragen");
     return;
   }
   if (!d.fuel.available) {
-    noData(c, 120, d.fuel, d.wifi, "Spritpreise");
+    noData(c, sy(120), d.fuel, d.wifi, "Spritpreise");
     return;
   }
   const FuelPrices& f = d.fuel.value;
-  if (!f.count) message(c, 120, "Keine Tankstelle geöffnet", std::string("im Umkreis von ") + cfg.fuelRadiusKm + " km");
+  if (!f.count) message(c, sy(120), "Keine Tankstelle geöffnet", std::string("im Umkreis von ") + cfg.fuelRadiusKm + " km");
 
-  const int cardW = 102, gap = 4, y0 = 36, cardH = 176;
+  const int cardW = sx(102), gap = sx(4), y0 = sy(36), cardH = sy(176);
   for (int i = 0; i < f.count; i++) {
     const Station& s = f.stations[i];
-    const int x = 3 + i * (cardW + gap), cx = x + cardW / 2, inner = cardW - 8;
+    const int x = sx(3) + i * (cardW + gap), cx = x + cardW / 2, inner = cardW - sx(8);
     c.card(x, y0, cardW, cardH, CARD, s.price == f.stations[0].price ? GREEN : LINE);
 
     // Preis im Tankstellenformat: 1,85 und hochgestellte 9
@@ -231,20 +248,21 @@ void drawFuel(Canvas& c, const AppData& d, time_t now) {
     snprintf(main, sizeof(main), "%d,%02d", s.price / 1000, s.price / 10 % 100);
     int w1 = c.width(main, fNumber), w2 = c.width(tenth, fTitle);
     int px = cx - (w1 + 2 + w2) / 2;
-    c.text(px, y0 + 38, main, fNumber, WHITE);
-    c.text(px + w1 + 2, y0 + 30, tenth, fTitle, WHITE);
-    c.rect(x + 10, y0 + 50, cardW - 20, 1, LINE);
+    c.text(px, y0 + sy(38), main, fNumber, WHITE);
+    c.text(px + w1 + 2, y0 + sy(30), tenth, fTitle, WHITE);
+    c.rect(x + sx(10), y0 + sy(50), cardW - sx(20), 1, LINE);
 
-    std::string lines[2];
-    int n = wrap2(c, s.brand, fText, inner, lines);
-    for (int k = 0; k < n; k++) c.text(cx, y0 + (n == 1 ? 82 : 72) + k * 20, lines[k], fText, WHITE, CENTER);
-    n = wrap2(c, shortStreet(s.street), fSmall, inner, lines);
-    for (int k = 0; k < n; k++) c.text(cx, y0 + (n == 1 ? 120 : 113) + k * 17, lines[k], fSmall, DIM, CENTER);
-    c.text(cx, y0 + (n == 1 ? 139 : 147), fit(c, s.place, fSmall, inner), fSmall, DIM, CENTER);
-    c.text(cx, y0 + 167, deNumber(s.distance, 1) + " km", fSmall, WATER, CENTER);
+    std::string lines[3];
+    int n = wrap(c, s.brand, fText, inner, lines, W > 320 ? 3 : 2);
+    const int first = n == 1 ? 82 : n == 2 ? 72 : 68, step = n == 3 ? 16 : 20;
+    for (int k = 0; k < n; k++) c.text(cx, y0 + sy(first + k * step), lines[k], fText, WHITE, CENTER);
+    n = wrap(c, shortStreet(s.street), fSmall, inner, lines, 2);
+    for (int k = 0; k < n; k++) c.text(cx, y0 + sy((n == 1 ? 120 : 113) + k * 17), lines[k], fSmall, DIM, CENTER);
+    c.text(cx, y0 + sy(n == 1 ? 139 : 147), fit(c, s.place, fSmall, inner), fSmall, DIM, CENTER);
+    c.text(cx, y0 + sy(167), deNumber(s.distance, 1) + " km", fSmall, WATER, CENTER);
   }
-  if (d.fuel.updated) c.text(8, 232, "Stand " + whenText(d.fuel.updated, now), fSmall, DIM);
-  c.text(W - 8, 232, "Tankerkönig · MTS-K · CC BY 4.0", fSmall, DIM, RIGHT);
+  if (d.fuel.updated) c.text(sx(8), sy(232), "Stand " + whenText(d.fuel.updated, now), fSmall, DIM);
+  c.text(W - sx(8), sy(232), "Tankerkönig · MTS-K · CC BY 4.0", fSmall, DIM, RIGHT);
 }
 
 void sparkline(Canvas& c, const Quote& q, int x, int y, int w, int h, uint32_t color) {
@@ -262,7 +280,7 @@ void sparkline(Canvas& c, const Quote& q, int x, int y, int w, int h, uint32_t c
     px = nx;
     py = ny;
   }
-  c.g.fillSmoothCircle(px, py - c.top, 3, c.rgb(color));
+  c.g.fillSmoothCircle(px, py - c.top, sy(3), c.rgb(color));
 }
 
 void drawStocks(Canvas& c, const AppData& d, time_t now) {
@@ -273,17 +291,17 @@ void drawStocks(Canvas& c, const AppData& d, time_t now) {
   }
   header(c, "Aktien", VIEW_STOCKS, stale, now);
   if (!any) {
-    noData(c, 120, d.stocks[STOCK_COUNT - 1], d.wifi, "Kurse");
+    noData(c, sy(120), d.stocks[STOCK_COUNT - 1], d.wifi, "Kurse");
     return;
   }
   const int rowH = (H - HEADER) / STOCK_COUNT;
   for (int i = 0; i < STOCK_COUNT; i++) {
     const int y = HEADER + i * rowH;
-    if (i) c.rect(8, y, W - 16, 1, LINE);
+    if (i) c.rect(sx(8), y, W - sx(16), 1, LINE);
     const Source<Quote>& s = d.stocks[i];
     if (!s.available) {
-      c.text(8, y + 31, fit(c, cfg.stocks[i].name, fTitle, 190), fTitle, WHITE);
-      c.text(W - 8, y + 31, s.failed ? "nicht verfügbar" : "wird geladen …", fSmall, DIM, RIGHT);
+      c.text(sx(8), y + sy(31), fit(c, cfg.stocks[i].name, fTitle, sx(190)), fTitle, WHITE);
+      c.text(W - sx(8), y + sy(31), s.failed ? "nicht verfügbar" : "wird geladen …", fSmall, DIM, RIGHT);
       continue;
     }
     const Quote& q = s.value;
@@ -291,21 +309,21 @@ void drawStocks(Canvas& c, const AppData& d, time_t now) {
     std::string price = deNumber(q.price, q.price >= 10000 ? 0 : 2);
     if (cur == "EUR") price += " €";
     else if (cur == "USD") price += " $";
-    c.text(W - 8, y + 34, price, fNumber, WHITE, RIGHT);
-    c.text(8, y + 31, fit(c, cfg.stocks[i].name, fTitle, W - 26 - c.width(price, fNumber)), fTitle, WHITE);
-    c.text(8, y + 56, q.time ? "Stand " + whenText(q.time, now) : std::string("Tradegate"), fSmall, DIM);
+    c.text(W - sx(8), y + sy(34), price, fNumber, WHITE, RIGHT);
+    c.text(sx(8), y + sy(31), fit(c, cfg.stocks[i].name, fTitle, W - sx(26) - c.width(price, fNumber)), fTitle, WHITE);
+    c.text(sx(8), y + sy(56), q.time ? "Stand " + whenText(q.time, now) : std::string("Tradegate"), fSmall, DIM);
 
     uint32_t color = DIM;
     if (!isnan(q.changePct)) {
       const int dir = q.changePct >= 0.005f ? 1 : q.changePct <= -0.005f ? -1 : 0;
       color = dir > 0 ? GREEN : dir < 0 ? RED : DIM;
       std::string pct = (dir > 0 ? "+" : dir < 0 ? "−" : "") + deNumber(q.changePct, 2) + " %";
-      c.text(W - 8, y + 57, pct, fText, color, RIGHT);
-      int ax = W - 8 - c.width(pct, fText) - 18, ay = y + 46 - c.top;
-      if (dir > 0) c.g.fillTriangle(ax, ay + 10, ax + 12, ay + 10, ax + 6, ay, c.rgb(color));
-      if (dir < 0) c.g.fillTriangle(ax, ay, ax + 12, ay, ax + 6, ay + 10, c.rgb(color));
+      c.text(W - sx(8), y + sy(57), pct, fText, color, RIGHT);
+      int ax = W - sx(8) - c.width(pct, fText) - sy(18), ay = y + sy(46) - c.top;
+      if (dir > 0) c.g.fillTriangle(ax, ay + sy(10), ax + sy(12), ay + sy(10), ax + sy(6), ay, c.rgb(color));
+      if (dir < 0) c.g.fillTriangle(ax, ay, ax + sy(12), ay, ax + sy(6), ay + sy(10), c.rgb(color));
     }
-    if (q.historyCount >= 2) sparkline(c, q, 122, y + 45, 82, 14, color);
+    if (q.historyCount >= 2) sparkline(c, q, sx(122), y + sy(45), sx(82), sy(14), color);
   }
 }
 

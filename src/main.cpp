@@ -1,23 +1,14 @@
-// Wetter, Spritpreise und Aktienkurse auf dem CYD (ESP32-2432S028).
+// Wetter, Spritpreise und Aktienkurse auf dem CYD oder dem JC3248W535C.
 //
 // Die drei Ansichten wechseln alle VIEW_SECONDS Sekunden; Antippen blättert
 // sofort weiter. Einstellungen: src/config.h (Vorlage config.example.h).
 
 #include <Arduino.h>
-#include "ui.h"
-#include <LGFX_AUTODETECT.hpp>
-
-#include "settings.h"
+#include "board.h"
 #include "net.h"
+#include "settings.h"
 
-extern const uint8_t fontKlein[] asm("_binary_assets_fonts_klein_vlw_start");
-extern const uint8_t fontText[] asm("_binary_assets_fonts_text_vlw_start");
-extern const uint8_t fontTitel[] asm("_binary_assets_fonts_titel_vlw_start");
-extern const uint8_t fontZahl[] asm("_binary_assets_fonts_zahl_vlw_start");
-extern const uint8_t fontGross[] asm("_binary_assets_fonts_gross_vlw_start");
-
-static LGFX lcd;
-static LGFX_Sprite strip(&lcd);
+static LGFX_Sprite strip;
 static AppData data;
 static uint32_t dataVersion = 0;
 static int view = ui::VIEW_WEATHER;
@@ -32,15 +23,14 @@ static void redraw() {
   time_t now = clockNow();
   for (int y = 0; y < ui::H; y += ui::STRIP_H) {
     ui::draw(strip, y, ui::View(view), data, now);
-    strip.pushSprite(0, y);
+    boardPush(strip, y);
   }
 }
 
 // true genau einmal pro Antippen
 static bool tapped() {
   static uint8_t pressed = 0;   // aufeinanderfolgende Messungen mit Berührung
-  int32_t x, y;
-  if (!lcd.getTouch(&x, &y)) {
+  if (!boardTouched()) {
     pressed = 0;
     return false;
   }
@@ -50,21 +40,12 @@ static bool tapped() {
 
 void setup() {
   Serial.begin(115200);
-  Serial.println("\nCYD-Anzeige");
-  for (int pin : {4, 16, 17}) {   // RGB-LED auf der Rückseite aus (leuchtet bei LOW)
-    pinMode(pin, OUTPUT);
-    digitalWrite(pin, HIGH);
-  }
-
-  if (!lcd.init()) Serial.println("Display nicht erkannt – anderes CYD-Modell?");
-  lcd.setRotation(DISPLAY_ROTATION);
-  if (DISPLAY_INVERT) lcd.invertDisplay(!lcd.getInvert());
-  lcd.setBrightness(BRIGHTNESS);
+  Serial.println("\nWetter-, Sprit- und Kursanzeige");
+  if (!boardBegin()) Serial.println("Display nicht erkannt – falsches Gerät (pio run -e …)?");
 
   strip.setColorDepth(16);
   bool ok = strip.createSprite(ui::W, ui::STRIP_H);
-  ok &= ui::begin({fontKlein, fontText, fontTitel, fontZahl, fontGross},
-                  {LOCATION_NAME, FUEL_RADIUS_KM, STOCKS});
+  ok &= ui::begin(boardFonts(), {LOCATION_NAME, FUEL_RADIUS_KM, STOCKS});
   if (!ok) Serial.println("Zu wenig Speicher für die Anzeige");
 
   netBegin();
